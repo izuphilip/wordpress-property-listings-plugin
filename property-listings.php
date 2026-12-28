@@ -1,156 +1,129 @@
 <?php
-/**
- * Plugin Name: Property Listings
- * Description: Custom plugin for managing and displaying property listings.
- * Version: 1.0.0
- * Author: Izu Philip
- */
+/*
+Plugin Name: Property Listings Plugin
+Description: Property listings, member directory and awards nominations with MySQL storage.
+Version: 2.0.0
+Author: Izuchukwu Philip
+*/
+if (!defined('ABSPATH')) exit;
 
-if (!defined('ABSPATH')) {
-    exit;
-}
+register_activation_hook(__FILE__, function () {
+    global $wpdb;
+    $table = $wpdb->prefix . 'awards_nominations';
+    $charset = $wpdb->get_charset_collate();
+    $sql = "CREATE TABLE IF NOT EXISTS $table (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        nominee_name VARCHAR(190) NOT NULL,
+        category VARCHAR(190) NOT NULL,
+        email VARCHAR(190) NOT NULL,
+        reason TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    ) $charset;";
+    require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+    dbDelta($sql);
+});
 
-add_action('init', 'pl_register_property_post_type');
-
-function pl_register_property_post_type() {
+add_action('init', function () {
     register_post_type('property', [
-        'labels' => [
-            'name' => 'Properties',
-            'singular_name' => 'Property',
-            'add_new_item' => 'Add New Property',
-            'edit_item' => 'Edit Property',
-        ],
+        'label' => 'Properties',
         'public' => true,
         'has_archive' => true,
         'menu_icon' => 'dashicons-building',
-        'supports' => ['title', 'editor', 'thumbnail'],
+        'supports' => ['title','editor','thumbnail','excerpt'],
         'rewrite' => ['slug' => 'properties'],
     ]);
-}
-
-add_action('add_meta_boxes', 'pl_add_property_meta_box');
-
-function pl_add_property_meta_box() {
-    add_meta_box(
-        'pl_property_details',
-        'Property Details',
-        'pl_render_property_meta_box',
-        'property',
-        'normal',
-        'high'
-    );
-}
-
-function pl_render_property_meta_box($post) {
-    wp_nonce_field('pl_save_property', 'pl_property_nonce');
-
-    $price = get_post_meta($post->ID, '_pl_price', true);
-    $location = get_post_meta($post->ID, '_pl_location', true);
-    $bedrooms = get_post_meta($post->ID, '_pl_bedrooms', true);
-
-    ?>
-    <p>
-        <label for="pl_price">Price</label><br>
-        <input type="number" id="pl_price" name="pl_price" value="<?php echo esc_attr($price); ?>">
-    </p>
-    <p>
-        <label for="pl_location">Location</label><br>
-        <input type="text" id="pl_location" name="pl_location" value="<?php echo esc_attr($location); ?>">
-    </p>
-    <p>
-        <label for="pl_bedrooms">Bedrooms</label><br>
-        <input type="number" id="pl_bedrooms" name="pl_bedrooms" value="<?php echo esc_attr($bedrooms); ?>">
-    </p>
-    <?php
-}
-
-add_action('save_post_property', 'pl_save_property_details');
-
-function pl_save_property_details($post_id) {
-    if (!isset($_POST['pl_property_nonce']) ||
-        !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['pl_property_nonce'])), 'pl_save_property')) {
-        return;
-    }
-
-    if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
-        return;
-    }
-
-    if (!current_user_can('edit_post', $post_id)) {
-        return;
-    }
-
-    if (isset($_POST['pl_price'])) {
-        update_post_meta($post_id, '_pl_price', absint($_POST['pl_price']));
-    }
-
-    if (isset($_POST['pl_location'])) {
-        update_post_meta($post_id, '_pl_location', sanitize_text_field(wp_unslash($_POST['pl_location'])));
-    }
-
-    if (isset($_POST['pl_bedrooms'])) {
-        update_post_meta($post_id, '_pl_bedrooms', absint($_POST['pl_bedrooms']));
-    }
-}
-
-add_shortcode('property_listings', 'pl_property_listings_shortcode');
-
-function pl_property_listings_shortcode($atts) {
-    $atts = shortcode_atts(['posts_per_page' => 6], $atts);
-
-    $query = new WP_Query([
-        'post_type' => 'property',
-        'posts_per_page' => absint($atts['posts_per_page']),
-        'post_status' => 'publish',
+    register_post_type('member', [
+        'label' => 'Members',
+        'public' => true,
+        'has_archive' => true,
+        'menu_icon' => 'dashicons-groups',
+        'supports' => ['title','editor','thumbnail'],
+        'rewrite' => ['slug' => 'members'],
     ]);
+    register_taxonomy('property_type', 'property', [
+        'label' => 'Property Types',
+        'public' => true,
+        'hierarchical' => true,
+        'rewrite' => ['slug' => 'property-type'],
+    ]);
+});
 
-    if (!$query->have_posts()) {
-        return '<p>No properties found.</p>';
-    }
-
+add_shortcode('property_listings', function () {
+    $type = isset($_GET['property_type']) ? sanitize_text_field(wp_unslash($_GET['property_type'])) : '';
+    $args = ['post_type'=>'property','posts_per_page'=>12];
+    if ($type) $args['tax_query'] = [['taxonomy'=>'property_type','field'=>'slug','terms'=>$type]];
+    $q = new WP_Query($args);
     ob_start();
-
-    echo '<div class="property-listings">';
-
-    while ($query->have_posts()) {
-        $query->the_post();
-
-        $price = get_post_meta(get_the_ID(), '_pl_price', true);
-        $location = get_post_meta(get_the_ID(), '_pl_location', true);
-        $bedrooms = get_post_meta(get_the_ID(), '_pl_bedrooms', true);
-
+    echo '<form method="get"><select name="property_type"><option value="">All Types</option>';
+    foreach (get_terms(['taxonomy'=>'property_type','hide_empty'=>false]) as $t) {
+        echo '<option value="'.esc_attr($t->slug).'" '.selected($type,$t->slug,false).'>'.esc_html($t->name).'</option>';
+    }
+    echo '</select><button type="submit">Filter</button></form><div class="property-grid">';
+    if ($q->have_posts()) while ($q->have_posts()) { $q->the_post();
         echo '<article class="property-card">';
-        echo '<h3><a href="' . esc_url(get_permalink()) . '">' . esc_html(get_the_title()) . '</a></h3>';
-        echo '<p>Location: ' . esc_html($location) . '</p>';
-        echo '<p>Bedrooms: ' . esc_html($bedrooms) . '</p>';
-        echo '<p>Price: ' . esc_html(number_format_i18n($price)) . '</p>';
-        echo '</article>';
-    }
-
+        if (has_post_thumbnail()) the_post_thumbnail('medium');
+        echo '<h3><a href="'.esc_url(get_permalink()).'">'.esc_html(get_the_title()).'</a></h3>';
+        echo '<p>'.esc_html(get_the_excerpt()).'</p></article>';
+    } else echo '<p>No properties found.</p>';
     echo '</div>';
-
     wp_reset_postdata();
-
     return ob_get_clean();
-}
+});
 
+add_shortcode('member_directory', function () {
+    $q = new WP_Query(['post_type'=>'member','posts_per_page'=>24]);
+    ob_start(); echo '<div class="member-grid">';
+    if ($q->have_posts()) while ($q->have_posts()) { $q->the_post();
+        echo '<article class="member-card">';
+        if (has_post_thumbnail()) the_post_thumbnail('thumbnail');
+        echo '<h3>'.esc_html(get_the_title()).'</h3><div>'.wp_kses_post(get_the_content()).'</div></article>';
+    } else echo '<p>No members found.</p>';
+    echo '</div>'; wp_reset_postdata();
+    return ob_get_clean();
+});
 
-add_filter('the_content', 'pl_display_property_details');
-
-function pl_display_property_details($content) {
-    if (!is_singular('property') || !in_the_loop() || !is_main_query()) {
-        return $content;
+add_shortcode('awards_nomination_form', function () {
+    $msg = '';
+    if (isset($_POST['submit_nomination'])) {
+        if (!isset($_POST['nomination_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['nomination_nonce'])), 'submit_nomination')) {
+            $msg = '<p>Security check failed.</p>';
+        } else {
+            global $wpdb;
+            $wpdb->insert($wpdb->prefix.'awards_nominations', [
+                'nominee_name'=>sanitize_text_field(wp_unslash($_POST['nominee_name'] ?? '')),
+                'category'=>sanitize_text_field(wp_unslash($_POST['category'] ?? '')),
+                'email'=>sanitize_email(wp_unslash($_POST['email'] ?? '')),
+                'reason'=>sanitize_textarea_field(wp_unslash($_POST['reason'] ?? '')),
+            ]);
+            $msg = '<p>Nomination submitted successfully.</p>';
+        }
     }
+    ob_start(); echo $msg; ?>
+    <form method="post">
+        <?php wp_nonce_field('submit_nomination','nomination_nonce'); ?>
+        <p><input name="nominee_name" placeholder="Nominee name" required></p>
+        <p><input name="category" placeholder="Category" required></p>
+        <p><input type="email" name="email" placeholder="Your email" required></p>
+        <p><textarea name="reason" placeholder="Reason" required></textarea></p>
+        <button name="submit_nomination" type="submit">Submit Nomination</button>
+    </form>
+    <?php return ob_get_clean();
+});
 
-    $price = get_post_meta(get_the_ID(), '_pl_price', true);
-    $location = get_post_meta(get_the_ID(), '_pl_location', true);
-    $bedrooms = get_post_meta(get_the_ID(), '_pl_bedrooms', true);
-
-    $details = '<div style="border:1px solid #ddd;border-radius:12px;padding:20px;margin:20px 0;background:#f9f9f9">';
-    $details .= '<p style="font-size:28px;font-weight:bold;margin:0 0 10px">₦' . esc_html(number_format_i18n($price)) . '</p>';
-    $details .= '<p style="margin:5px 0">📍 ' . esc_html($location) . '</p>';
-    $details .= '<p style="margin:5px 0">🛏️ ' . esc_html($bedrooms) . ' Bedrooms</p>';
-    $details .= '</div>';
-
-    return $details . $content;
+add_action('admin_menu', function () {
+    add_menu_page('Nominations','Nominations','manage_options','awards-nominations','plp_nominations_page','dashicons-awards');
+});
+function plp_nominations_page() {
+    if (!current_user_can('manage_options')) return;
+    global $wpdb;
+    $rows = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}awards_nominations ORDER BY created_at DESC");
+    echo '<div class="wrap"><h1>Awards Nominations</h1><table class="widefat"><tr><th>Name</th><th>Category</th><th>Email</th><th>Reason</th><th>Date</th></tr>';
+    foreach ($rows as $r) echo '<tr><td>'.esc_html($r->nominee_name).'</td><td>'.esc_html($r->category).'</td><td>'.esc_html($r->email).'</td><td>'.esc_html($r->reason).'</td><td>'.esc_html($r->created_at).'</td></tr>';
+    echo '</table></div>';
 }
+
+add_action('wp_enqueue_scripts', function () {
+    wp_register_style('plp-style', false);
+    wp_enqueue_style('plp-style');
+    wp_add_inline_style('plp-style', '.property-grid,.member-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}.property-card,.member-card{border:1px solid #ddd;padding:16px;border-radius:10px}.property-card img{width:100%;height:auto}');
+});
