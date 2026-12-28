@@ -133,3 +133,24 @@ function pl_property_listings_shortcode($atts) {
 
     return ob_get_clean();
 }
+
+
+add_filter('the_content', 'pl_display_property_details');
+
+function pl_display_property_details($content) {
+    if (!is_singular('property') || !in_the_loop() || !is_main_query()) {
+        return $content;
+    }
+
+    $price = get_post_meta(get_the_ID(), '_pl_price', true);
+    $location = get_post_meta(get_the_ID(), '_pl_location', true);
+    $bedrooms = get_post_meta(get_the_ID(), '_pl_bedrooms', true);
+
+    $details = '<div style="border:1px solid #ddd;border-radius:12px;padding:20px;margin:20px 0;background:#f9f9f9">';
+    $details .= '<p style="font-size:28px;font-weight:bold;margin:0 0 10px">₦' . esc_html(number_format_i18n($price)) . '</p>';
+    $details .= '<p style="margin:5px 0">📍 ' . esc_html($location) . '</p>';
+    $details .= '<p style="margin:5px 0">🛏️ ' . esc_html($bedrooms) . ' Bedrooms</p>';
+    $details .= '</div>';
+
+    return $details . $content;
+}
